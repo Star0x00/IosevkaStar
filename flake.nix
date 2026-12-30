@@ -67,12 +67,9 @@
         let
           buildPlanFiles = lib.mapAttrs (
             dir: _:
-            let
-              tomls = tomlsIn dir;
-            in
-            pkgs.runCommand "private-build-plans-${toKebab dir}.toml" { } ''
-              cat ${lib.escapeShellArgs tomls} > "$out"
-            ''
+            pkgs.writeText "private-build-plans-${toKebab dir}.toml" (
+              lib.concatMapStrings (toml: builtins.readFile toml) (tomlsIn dir)
+            )
           ) fontDirs;
 
           mkFont =

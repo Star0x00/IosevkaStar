@@ -1,0 +1,43 @@
+name: Nix Cache
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - uses: cachix/cachix-action@v18
+        with:
+          name: ${{ vars.CACHIX_CACHE_NAME }}
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: ${{ github.event_name == 'pull_request' }}
+
+      - name: Build all font packages
+        run: |
+          set -euo pipefail
+          system=x86_64-linux
+          pkgs=$(nix eval --json ".#packages.${system}" --apply builtins.attrNames)
+          installables=()
+          while IFS= read -r pkg; do
+            installables+=(".#packages.${system}.${pkg}")
+          done < <(jq -r '.[]' <<<"$pkgs")
+          if [ "${#installables[@]}" -eq 0 ]; then
+            echo "No packages found" >&2
+            exit 1
+          fi
+          nix build --no-link --print-build-logs "${installables[@]}"

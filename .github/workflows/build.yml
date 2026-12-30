@@ -1,0 +1,131 @@
+name: Build Fonts
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  IOSEVKA_VERSION: "34.9.2"
+
+permissions:
+  contents: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.find.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Discover build plans
+        id: find
+        run: |
+          set -euo pipefail
+          entries='[]'
+          for toml in */*.toml; do
+            [ -e "$toml" ] || continue
+            dir=$(dirname "$toml")
+            case "$dir" in .*) continue ;; esac
+            while IFS= read -r plan; do
+              [ -n "$plan" ] || continue
+              entries=$(jq -c --arg dir "$dir" --arg plan "$plan" \
+                '. + [{dir: $dir, plan: $plan}]' <<<"$entries")
+            done < <(sed -n 's/^[[:space:]]*\[buildPlans\.\([A-Za-z0-9_-]*\)\].*/\1/p' "$toml")
+          done
+          if [ "$(jq 'length' <<<"$entries")" -eq 0 ]; then
+            echo "No [buildPlans.*] found in */*.toml" >&2
+            exit 1
+          fi
+          matrix=$(jq -c '{include: .}' <<<"$entries")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "$matrix"
+
+  build:
+    needs: discover
+    runs-on: ubuntu-latest
+    name: Build ${{ matrix.plan }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout Iosevka
+        uses: actions/checkout@v4
+        with:
+          repository: be5invis/Iosevka
+          ref: v${{ env.IOSEVKA_VERSION }}
+          path: iosevka
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: iosevka/package-lock.json
+
+      - name: Install ttfautohint
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ttfautohint
+
+      - name: Install Iosevka dependencies
+        working-directory: iosevka
+        run: npm ci --no-audit --no-fund
+
+      - name: Install build plans
+        env:
+          FONT_DIR: ${{ matrix.dir }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          cat "$FONT_DIR"/*.toml > iosevka/private-build-plans.toml
+
+      - name: Build ${{ matrix.plan }}
+        working-directory: iosevka
+        env:
+          PLAN: ${{ matrix.plan }}
+        run: npm run build -- "contents::${PLAN}" --jCmd=2
+
+      - name: Pack artifact
+        env:
+          PLAN: ${{ matrix.plan }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifact
+          cd iosevka/dist
+          zip -r "$GITHUB_WORKSPACE/artifact/${PLAN}.zip" "$PLAN"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: font-${{ matrix.plan }}
+          path: artifact/${{ matrix.plan }}.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ls -l artifacts
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" artifacts/*.zip --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" artifacts/*.zip \
+              --generate-notes --title "$GITHUB_REF_NAME"
+          fi

@@ -20,6 +20,8 @@ jobs:
       matrix: ${{ steps.find.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
 
       - name: Discover build plans
         id: find
@@ -53,6 +55,8 @@ jobs:
       matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
 
       - name: Checkout Iosevka
         uses: actions/checkout@v4

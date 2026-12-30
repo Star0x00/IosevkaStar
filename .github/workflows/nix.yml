@@ -33,10 +33,10 @@ jobs:
         run: |
           set -euo pipefail
           system=x86_64-linux
-          pkgs=$(nix eval --json ".#packages.${system}" --apply builtins.attrNames)
+          pkgs=$(nix eval --json "path:.#packages.${system}" --apply builtins.attrNames)
           installables=()
           while IFS= read -r pkg; do
-            installables+=(".#packages.${system}.${pkg}")
+            installables+=("path:.#packages.${system}.${pkg}")
           done < <(jq -r '.[]' <<<"$pkgs")
           if [ "${#installables[@]}" -eq 0 ]; then
             echo "No packages found" >&2

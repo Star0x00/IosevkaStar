@@ -9,7 +9,7 @@ exportGlyphNames = false
   inherits = "ss08"
 
     [buildPlans.IosevkaStarMono.variants.design]
-    three = "flat-top"
+    three = "flat-top-serifless"
     zero = "slashed"
     capital-j = "serifed"
     f = "serifless"

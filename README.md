@@ -21,7 +21,11 @@ IosevkaStarSans/
 └── IosevkaStarSans.toml
 ```
 
-GitHub Actions 和 `flake.nix` 都会自动发现所有顶层目录里的构建计划，无需修改它们。
+GitHub Actions 会自动发现所有顶层目录里的构建计划。`flake.nix` 中的字体是显式列出的，新增字体时在 `mkFonts` 中加一行即可：
+
+```nix
+iosevka-star-sans = mkFont "IosevkaStarSans" ./IosevkaStarSans/IosevkaStarSans.toml;
+```
 
 ## GitHub Actions
 
@@ -83,4 +87,4 @@ fonts.packages = [
 ];
 ```
 
-包名由构建计划的 Plan 名转为 kebab-case 得到（`IosevkaStarMono` -> `iosevka-star-mono`）。
+包名即 `mkFonts` 中的属性名（例如 `iosevka-star-mono`）。

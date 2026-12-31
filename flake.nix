@@ -15,68 +15,14 @@
         "aarch64-darwin"
       ];
 
-      fontDirs = lib.filterAttrs (
-        name: type: type == "directory" && !(lib.hasPrefix "." name) && !(lib.hasPrefix "_" name)
-      ) (builtins.readDir self);
-
-      tomlsIn =
-        dir:
-        lib.mapAttrsToList (f: _: "${self}/${dir}/${f}") (
-          lib.filterAttrs (
-            f: t: t == "regular" && lib.hasSuffix ".toml" f
-          ) (builtins.readDir (self + "/${dir}"))
-        );
-
-      parsePlans =
-        toml:
-        map (m: builtins.head m) (
-          builtins.filter builtins.isList (
-            builtins.split "\\[buildPlans\\.([A-Za-z0-9_-]+)]" (builtins.readFile toml)
-          )
-        );
-
-      planEntries = lib.concatLists (
-        lib.mapAttrsToList (
-          dir: _:
-          lib.concatMap (toml: map (plan: { inherit dir plan; }) (parsePlans toml)) (tomlsIn dir)
-        ) fontDirs
-      );
-
-      toKebab =
-        s:
-        let
-          chars = lib.stringToCharacters s;
-          convert =
-            i: c:
-            let
-              lower = lib.toLower c;
-            in
-            if i > 0 && c != lower then "-${lower}" else lower;
-          join = lib.concatStrings (lib.imap0 convert chars);
-          collapse =
-            x:
-            let
-              next = builtins.replaceStrings [ "--" ] [ "-" ] x;
-            in
-            if next == x then x else collapse next;
-        in
-        collapse join;
-
       mkFonts =
         pkgs:
         let
-          buildPlanFiles = lib.mapAttrs (
-            dir: _:
-            pkgs.writeText "private-build-plans-${toKebab dir}.toml" (
-              lib.concatMapStrings (toml: builtins.readFile toml) (tomlsIn dir)
-            )
-          ) fontDirs;
-
           mkFont =
-            { dir, plan }:
+            plan: toml:
             (pkgs.iosevka.override {
               set = plan;
-              privateBuildPlan = "${buildPlanFiles.${dir}}";
+              privateBuildPlan = builtins.readFile toml;
             }).overrideAttrs
               (old: {
                 pname = plan;
@@ -85,17 +31,14 @@
                 };
               });
         in
-        lib.listToAttrs (
-          map (entry: {
-            name = toKebab entry.plan;
-            value = mkFont entry;
-          }) planEntries
-        );
+        {
+          iosevka-star-mono = mkFont "IosevkaStarMono" ./IosevkaStarMono/IosevkaStarMono.toml;
+        };
 
       forAllSystems = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
     in
     {
-      packages = forAllSystems (pkgs: mkFonts pkgs);
+      packages = forAllSystems mkFonts;
       overlays.default = final: _prev: mkFonts final;
       formatter = forAllSystems (pkgs: pkgs.nixfmt);
     };
